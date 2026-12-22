@@ -1,0 +1,3005 @@
+
+---
+title: "Melbourne Housing Market: Data Preprocessing and Exploratory Data Analysis"
+author: "Heba Musleh"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = TRUE,
+  message = FALSE
+)
+```
+
+# Introduction
+
+This report examines the Melbourne Housing Market dataset using the R programming language. The dataset was selected because it includes numerical, categorical, and temporal variables that provide opportunities to investigate different data quality problems and apply suitable preprocessing techniques.
+
+The specific objectives are to:
+
+- Identify and handle missing values using appropriate techniques, including mean, median, and mode imputation.
+- Detect duplicate records and assess whether they should be removed.
+- Identify and evaluate outliers using the IQR and Z-score methods.
+- Apply normalization, standardization, categorical encoding, and data transformations where appropriate.
+- Use descriptive statistics and visualizations to explore the dataset and compare its characteristics before and after preprocessing.
+
+# Dataset Description
+
+## Data source
+
+The Melbourne Housing Market dataset contains information about residential properties in Melbourne, Australia, including property prices, physical characteristics, geographical locations, and sale-related information. Each row represents a property-related record rather than necessarily a unique property.
+
+The original data was obtained from [Melbourne Housing Market on Kaggle](https://www.kaggle.com/datasets/anthonypino/melbourne-housing-market), using the file `Melbourne_housing_FULL.csv`.
+
+## Loading the dataset
+
+```{r load-data}
+library(tidyverse)
+
+housing_raw <- read_csv(
+  "data/Melbourne_housing_FULL.csv",
+  na = c("", "NA", "#N/A"),
+  col_types = cols(
+    Postcode = col_character(),
+    Date = col_character()
+  ),
+  show_col_types = FALSE
+)
+```
+
+The `library()` function loads the tidyverse packages used in the analysis. The `read_csv()` function imports the CSV file and stores the original imported dataset in `housing_raw`. The `na` argument recognizes empty fields, `NA`, and `#N/A` as missing values.
+
+The `col_types` argument preserves the postal code and original date as character values so that their interpretation and transformation can be handled explicitly in later stages. The `show_col_types` argument suppresses the automatic column specification message. The source CSV file is not modified.
+
+## Dataset dimensions
+
+```{r dataset-dimensions}
+dim(housing_raw)
+```
+
+The `dim()` function returns the number of rows and columns in the imported dataset. The dataset contains **`r format(nrow(housing_raw), big.mark = ",")` observations** and **`r ncol(housing_raw)` variables**.
+
+The functions `nrow()` and `ncol()` extract these dimensions, while `format()` adds a thousands separator for readability.
+
+## Variable descriptions
+
+| Variable | Description | Conceptual data type |
+|:---|:---|:---|
+| `Suburb` | Name of the suburb | Nominal |
+| `Address` | Property address | Nominal (identifier-like) |
+| `Rooms` | Number of rooms | Discrete |
+| `Type` | Property type | Nominal |
+| `Price` | Reported property price (AUD) | Continuous |
+| `Method` | Sale method or status | Nominal |
+| `SellerG` | Selling real estate agent | Nominal |
+| `Date` | Recorded sale or listing date | Temporal |
+| `Distance` | Distance from the central business district (km) | Continuous |
+| `Postcode` | Postal code | Nominal |
+| `Bedroom2` | Number of bedrooms | Discrete |
+| `Bathroom` | Number of bathrooms | Discrete |
+| `Car` | Number of car spaces | Discrete |
+| `Landsize` | Land area (square metres) | Continuous |
+| `BuildingArea` | Building area (square metres) | Continuous |
+| `YearBuilt` | Year of construction | Temporal (year) |
+| `CouncilArea` | Local council area | Nominal |
+| `Lattitude` | Geographical latitude | Continuous |
+| `Longtitude` | Geographical longitude | Continuous |
+| `Regionname` | Name of the region | Nominal |
+| `Propertycount` | Number of properties in the suburb | Discrete |
+
+
+
+# Initial Data Exploration
+
+In this section, the original Melbourne Housing Market dataset is explored to understand its structure, measurement levels, frequency distributions, central tendency, and dispersion.
+
+The results will provide a baseline for evaluating the changes introduced during data preprocessing.
+
+## Data Structure
+
+```{r data-structure}
+glimpse(housing_raw)
+```
+
+The `glimpse()` function displays the structure of the dataset, including variable names, data types, and sample values. It helps identify differences between the statistical meaning of variables and their representation in R.
+
+## Sample Records
+
+```{r sample-records}
+housing_raw %>%
+  select(Suburb, Rooms, Type, Price, Distance,
+         Landsize, BuildingArea) %>%
+  head(6) %>%
+  knitr::kable(
+    caption = "Sample records from the original dataset"
+  )
+```
+
+The `select()` function selects relevant variables, while `head()` displays the first six observations. The `kable()` function presents the selected observations in a readable table.
+
+## Levels of Measurement
+
+variables can be classified into four levels of measurement: nominal, ordinal, interval, and ratio.
+
+| Measurement Level | Description | Dataset Examples |
+|---|---|---|
+| Nominal | Categories without a natural order | Type, Suburb, Postcode |
+| Ordinal | Categories with a meaningful order | No clearly ordinal variable identified |
+| Interval | Numerical values with meaningful differences but no absolute zero | YearBuilt |
+| Ratio | Numerical values with meaningful differences and an absolute zero | Price, Distance, Rooms, Landsize, BuildingArea |
+
+Identifying measurement levels is important because they influence the statistical operations and preprocessing techniques that can be appropriately applied to each variable.
+
+## Descriptive Statistics
+
+Descriptive statistics summarize the main characteristics of numerical data.these characteristics can be described using measures of centrality and dispersion.
+
+### Measures of Centrality
+
+Measures of centrality describe the central or typical value of a distribution.
+
+- Mean: the arithmetic average of numerical observations.
+- Median: the middle value of an ordered dataset.
+- Mode: the most frequently occurring value or category.
+
+```{r descriptive-statistics}
+housing_raw %>%
+  select(Price, Rooms, Distance,
+         Landsize, BuildingArea) %>%
+  summary()
+```
+
+The `summary()` function calculates descriptive statistics, including the minimum, first quartile, median, mean, third quartile, maximum, and missing-value counts when present.
+
+### Measures of Dispersion
+
+Measures of dispersion describe how observations are distributed around their central values.
+
+The following measures are considered:
+
+- Range: the difference between the maximum and minimum values.
+- Standard Deviation: a measure of the spread of observations around their mean.
+- Interquartile Range (IQR): the difference between the third and first quartiles.
+
+```{r measures-of-dispersion}
+housing_raw %>%
+  summarise(
+    Minimum = min(Price, na.rm = TRUE),
+    Maximum = max(Price, na.rm = TRUE),
+    Range = max(Price, na.rm = TRUE) -
+            min(Price, na.rm = TRUE),
+    SD = sd(Price, na.rm = TRUE),
+    IQR = IQR(Price, na.rm = TRUE)
+  ) %>%
+  knitr::kable(
+    caption = "Measures of dispersion for property prices"
+  )
+```
+
+The `summarise()` function calculates aggregate statistics. The `min()` and `max()` functions identify the smallest and largest observed prices. The `sd()` function calculates the sample standard deviation, while `IQR()` calculates the interquartile range.
+
+The argument `na.rm = TRUE` excludes missing values from each calculation without removing or modifying records in the original dataset.
+
+## Frequency Distribution
+
+frequency distributions describe how often observations or categories occur within a dataset.
+
+### Categorical Frequency Distribution
+
+```{r property-type-frequency}
+housing_raw %>%
+  count(Type, sort = TRUE) %>%
+  mutate(
+    Percentage = round(n / sum(n) * 100, 2)
+  ) %>%
+  knitr::kable(
+    caption = "Frequency distribution of property types"
+  )
+```
+
+The `count()` function calculates the frequency of each property type. The `sort = TRUE` argument arranges categories in descending order of frequency.
+
+The `mutate()` function calculates the percentage of observations belonging to each category, while `round()` rounds the percentage to two decimal places.
+
+The category with the highest frequency represents the mode of the property type variable.
+
+### Bar Chart
+
+```{r property-type-bar-chart}
+ggplot(housing_raw, aes(x = Type, fill = Type)) +
+  geom_bar() +
+  labs(
+    title = "Distribution of Property Types",
+    x = "Property Type",
+    y = "Frequency"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+The `ggplot()` function initializes the visualization, and `aes()` defines the mapping between the variables and graphical properties.
+
+The `geom_bar()` function automatically counts observations within each category. The `labs()` function defines the chart title and axis labels, while `theme_minimal()` applies a simple visual style. The `theme()` function removes the redundant legend.
+
+### Numerical Frequency Distribution
+
+```{r price-histogram}
+ggplot(housing_raw, aes(x = Price)) +
+  geom_histogram(
+    binwidth = 250000,
+    fill = "steelblue",
+    color = "white",
+    na.rm = TRUE
+  ) +
+  labs(
+    title = "Distribution of Property Prices",
+    x = "Property Price (AUD)",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+```
+
+The histogram illustrates the distribution of observed property prices.
+
+The `geom_histogram()` function groups numerical observations into intervals and displays their frequencies. The `binwidth` argument defines the width of each price interval, while `na.rm = TRUE` excludes missing prices from the visualization without modifying the original dataset.
+
+
+## Interpretation of Initial Findings
+
+The initial descriptive analysis shows that the mean property price (AUD 1,050,173) is higher than the median (AUD 870,000), suggesting a positively skewed distribution.
+
+The standard deviation and interquartile range indicate substantial variability in property prices. The observed maximum land size and building area are considerably higher than their corresponding median values, suggesting potentially unusual observations that require further investigation.
+
+The property type frequency distribution shows that houses represent 68.80% of the dataset, followed by units (20.93%) and townhouses (10.27%). Therefore, houses are the most frequently represented property type.
+
+These findings provide a baseline for subsequent data quality assessment and preprocessing. However, unusual observations should not be classified as errors solely because of their magnitude.
+
+
+# Data Quality Assessment
+
+The purpose of this section is to identify and quantify potential data quality issues in the original dataset without modifying or removing any observations.
+
+## Missing Values Assessment
+
+Missing values represent incomplete information within a dataset. Their presence may affect descriptive statistics and the reliability of subsequent analysis.
+
+Before selecting an imputation method, it is necessary to determine the number and percentage of missing values in each variable.
+
+```{r missing-values-assessment}
+missing_summary <- tibble(
+  Variable = names(housing_raw),
+  Missing_Count = colSums(is.na(housing_raw))
+) %>%
+  mutate(
+    Missing_Percentage = round(
+      Missing_Count / nrow(housing_raw) * 100, 3
+    )
+  ) %>%
+  arrange(desc(Missing_Count))
+
+knitr::kable(
+  missing_summary,
+  caption = "Missing values by variable"
+)
+```
+
+The `is.na()` function identifies missing values by returning TRUE for missing observations and FALSE otherwise.
+
+The `colSums()` function calculates the total number of missing values in each variable. The `tibble()` function organizes these results into a structured table.
+
+The `mutate()` function calculates the percentage of missing observations relative to the total number of records. Finally, `arrange()` and `desc()` rank variables from the highest to the lowest number of missing values.
+
+### Visualization of Missing Values
+
+```{r missing-values-visualization}
+missing_summary %>%
+  filter(Missing_Count > 0) %>%
+  ggplot(
+    aes(
+      x = Missing_Percentage,
+      y = reorder(Variable, Missing_Percentage)
+    )
+  ) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "Missing Values by Variable",
+    x = "Missing Values (%)",
+    y = "Variable"
+  ) +
+  theme_minimal()
+```
+
+The `filter()` function selects variables containing missing values, while `reorder()` arranges them according to their missing-value percentages.
+
+The `geom_col()` function creates a bar chart using the percentages calculated previously.
+
+A horizontal bar chart was selected because the variables are categorical labels and their missing-value percentages are numerical measurements. This visualization makes it easier to compare the severity of missingness across variables and identify those that require special attention.
+
+## Overall Data Quality Summary
+
+```{r overall-data-quality}
+quality_summary <- tibble(
+  Metric = c(
+    "Total observations",
+    "Total variables",
+    "Variables with missing values",
+    "Total missing values",
+    "Rows with at least one missing value",
+    "Complete rows",
+    "Exact duplicate rows"
+  ),
+  Value = c(
+    nrow(housing_raw),
+    ncol(housing_raw),
+    sum(colSums(is.na(housing_raw)) > 0),
+    sum(is.na(housing_raw)),
+    sum(rowSums(is.na(housing_raw)) > 0),
+    sum(complete.cases(housing_raw)),
+    sum(duplicated(housing_raw))
+  )
+)
+
+knitr::kable(
+  quality_summary,
+  caption = "Initial data quality summary"
+)
+```
+
+The `rowSums()` function calculates the number of missing values within each observation. The `complete.cases()` function identifies records without missing values.
+
+The `duplicated()` function identifies repeated records based on all variables. The `sum()` function calculates the number of observations satisfying each condition.
+
+This assessment provides an overview of data completeness and duplication before any cleaning decisions are made.
+
+## Potential Data Validity Issues
+
+In addition to missing values, the dataset may contain numerical observations that require further investigation.
+
+```{r potential-validity-issues}
+housing_raw %>%
+  summarise(
+    Zero_Land_Size = sum(Landsize == 0, na.rm = TRUE),
+    Zero_Building_Area = sum(BuildingArea == 0, na.rm = TRUE),
+    Zero_Distance = sum(Distance == 0, na.rm = TRUE),
+    Zero_Car_Spaces = sum(Car == 0, na.rm = TRUE)
+  ) %>%
+  knitr::kable(
+    caption = "Potential data validity checks"
+  )
+```
+
+The equality operator `==` identifies observations that satisfy a specified condition, while `sum()` counts these observations.
+
+Zero values are investigated because they may represent valid measurements, missing information encoded as zero, or data entry problems. However, the interpretation depends on the meaning of each variable.
+
+For example, zero car spaces may be valid, while a zero building area requires further investigation. Consequently, these values should not be automatically removed or replaced.
+
+
+
+# Missing Values Treatment and Imputation
+
+Since 74.5% of the observations contain at least one missing value, removing all incomplete observations would result in a substantial loss of information.
+
+Therefore, the treatment strategy considers the measurement level, distribution, percentage of missing values, and meaning of each variable.
+
+## Investigating Missing Property Prices
+
+```{r price-missing-pattern}
+housing_raw %>%
+  group_by(Method) %>%
+  summarise(
+    Total = n(),
+    Missing_Price = sum(is.na(Price)),
+    Missing_Percentage = round(
+      Missing_Price / Total * 100, 2
+    ),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(Missing_Percentage)) %>%
+  knitr::kable(
+    caption = "Missing property prices by sale method"
+  )
+```
+
+The `group_by()` function groups observations according to the sale method, while `summarise()` calculates the total number and percentage of missing prices within each group.
+
+This analysis was performed to investigate whether the occurrence of missing prices differs across sale methods.
+
+Several sale method categories have entirely missing prices. Therefore, replacing these values with the overall mean or median could introduce misleading estimated prices into the analysis.
+
+Missing prices are retained, and subsequent price-related analyses will use observations with available prices.
+
+## Mean Imputation
+
+Mean imputation replaces missing numerical observations with the arithmetic mean of available values.
+
+However, using a global mean may be inappropriate when a variable depends on geographical location.
+
+In this study, a grouped mean is applied to Propertycount and Distance within the same suburb, but only when available observations agree.
+
+```{r mean-imputation}
+fill_consistent_mean <- function(x) {
+
+  observed <- x[!is.na(x)]
+
+  if (length(observed) > 0 &&
+      n_distinct(observed) == 1) {
+
+    x[is.na(x)] <- mean(observed)
+  }
+
+  return(x)
+}
+
+housing_imputed <- housing_raw %>%
+  group_by(Suburb) %>%
+  mutate(
+    across(
+      c(Propertycount, Distance),
+      fill_consistent_mean
+    )
+  ) %>%
+  ungroup()
+```
+
+The function extracts the available values and checks whether they agree using `n_distinct()`.
+
+If a consistent observed value exists, `mean()` calculates the replacement value. Otherwise, missing observations are retained.
+
+The `across()` function applies the same treatment to multiple variables, while `ungroup()` removes the grouping structure.
+
+This conservative approach avoids assigning an arbitrary city-wide average to a specific geographical location.
+
+## Mode Imputation
+
+Mode imputation replaces missing observations with the most frequently occurring observed value.
+
+It is suitable for categorical variables and discrete count variables when replacement values must remain valid categories or integers.
+
+```{r mode-imputation-function}
+fill_mode <- function(x, min_n = 20) {
+
+  observed <- x[!is.na(x)]
+
+  if (length(observed) < min_n) {
+    return(x)
+  }
+
+  values <- unique(observed)
+
+  frequencies <- tabulate(
+    match(observed, values),
+    nbins = length(values)
+  )
+
+  if (sum(frequencies == max(frequencies)) == 1) {
+
+    x[is.na(x)] <- values[which.max(frequencies)]
+  }
+
+  return(x)
+}
+```
+
+The function extracts non-missing observations using `is.na()`. The `unique()` function identifies distinct values, while `match()` and `tabulate()` calculate their frequencies.
+
+The `which.max()` function identifies the most frequent value. If multiple values share the highest frequency, the missing values are retained rather than selecting a category arbitrarily.
+
+A minimum of 20 observed records is used as a practical reliability safeguard. This threshold is an analytical decision rather than a universal statistical rule.
+
+### Applying Mode Imputation to Property Characteristics
+
+```{r grouped-mode-imputation}
+housing_imputed <- housing_imputed %>%
+  group_by(Type, Rooms) %>%
+  mutate(
+    across(
+      c(Bedroom2, Bathroom, Car),
+      fill_mode
+    )
+  ) %>%
+  ungroup()
+```
+
+Grouped mode imputation was selected because the number of bedrooms, bathrooms, and parking spaces is likely to differ according to property type and number of rooms.
+
+Grouping similar properties provides more meaningful replacement values than using a single global mode.
+
+### Treating Missing Geographical Categories
+
+```{r geographical-mode-imputation}
+fill_consistent_mode <- function(x) {
+
+  observed <- x[!is.na(x)]
+
+  if (n_distinct(observed) == 1) {
+    x <- fill_mode(x, min_n = 1)
+  }
+
+  return(x)
+}
+
+housing_imputed <- housing_imputed %>%
+  group_by(Suburb) %>%
+  mutate(
+    across(
+      c(Postcode, CouncilArea, Regionname),
+      fill_consistent_mode
+    )
+  ) %>%
+  ungroup()
+```
+
+Geographical variables are treated separately because their possible values depend on location.
+
+A missing category is replaced only when the observed values within the same suburb are consistent. Missing values are retained when reliable geographical information is unavailable.
+
+## Median Imputation
+
+Median imputation replaces missing numerical observations with the median of available values.
+
+Unlike the mean, the median is less sensitive to extreme observations and is therefore useful for skewed numerical distributions.
+
+The initial exploration showed that land size contains extremely large observations. Therefore, median imputation is considered more appropriate than global mean imputation.
+
+```{r median-imputation}
+fill_land_median <- function(x) {
+
+  observed <- x[!is.na(x) & x > 0]
+
+  if (length(observed) >= 20) {
+
+    x[is.na(x)] <- median(observed)
+  }
+
+  return(x)
+}
+
+housing_imputed <- housing_imputed %>%
+  group_by(Type, Rooms) %>%
+  mutate(
+    Landsize = if (first(Type) == "h") {
+      fill_land_median(Landsize)
+    } else {
+      Landsize
+    }
+  ) %>%
+  ungroup()
+```
+
+The function calculates the median using available positive land sizes within comparable groups.
+
+This treatment is restricted to houses because the interpretation of land size may differ for units and townhouses, particularly when zero values are recorded.
+
+Existing zero values are preserved rather than automatically classified as missing.
+
+Grouped median imputation reduces the influence of extreme values. However, it may also reduce variability, so the resulting distribution must be evaluated carefully.
+
+## Variables with Retained Missing Values
+
+Some variables are not imputed because the available information is insufficient to provide reliable estimates.
+
+| Variable | Justification |
+|---|---|
+| Price | Missingness differs across sale methods; estimated prices may distort market analysis. |
+| BuildingArea | More than 60% of the observations are missing. |
+| YearBuilt | More than 55% of construction years are missing. |
+| Lattitude and Longtitude | Global statistical replacement could create inaccurate geographical locations. |
+| Other unresolved values | Comparable observations or consistent reference values are unavailable. |
+
+Retaining missing values is a deliberate decision to avoid introducing unsupported information into the dataset.
+
+## Evaluating the Imputation Results
+
+```{r imputation-comparison}
+imputation_flags <- is.na(housing_raw) &
+  !is.na(housing_imputed)
+
+imputation_summary <- tibble(
+  Variable = names(housing_raw),
+  Missing_Before = colSums(is.na(housing_raw)),
+  Imputed = colSums(imputation_flags),
+  Missing_After = colSums(is.na(housing_imputed))
+) %>%
+  filter(Missing_Before > 0)
+
+knitr::kable(
+  imputation_summary,
+  caption = "Missing values before and after imputation"
+)
+
+stopifnot(
+  nrow(housing_raw) == nrow(housing_imputed)
+)
+```
+
+The `imputation_flags` matrix identifies values that were originally missing but have been replaced.
+
+The comparison table evaluates the number of missing values before and after treatment for each affected variable.
+
+The `stopifnot()` function verifies that the number of observations has not changed during imputation.
+
+### Visual Comparison
+
+```{r imputation-visualization}
+imputation_summary %>%
+  select(
+    Variable,
+    Missing_Before,
+    Missing_After
+  ) %>%
+  pivot_longer(
+    cols = c(Missing_Before, Missing_After),
+    names_to = "Stage",
+    values_to = "Missing_Count"
+  ) %>%
+  ggplot(
+    aes(
+      x = Missing_Count,
+      y = reorder(Variable, Missing_Count),
+      fill = Stage
+    )
+  ) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Missing Values Before and After Imputation",
+    x = "Number of Missing Values",
+    y = "Variable",
+    fill = "Treatment Stage"
+  ) +
+  theme_minimal()
+```
+
+The `pivot_longer()` function restructures the comparison table into a format suitable for visualization.
+
+A grouped bar chart was selected because it allows the missing-value counts before and after treatment to be compared directly for each variable.
+
+The `position = "dodge"` argument places the bars next to each other, making the effect of imputation easier to evaluate.
+
+
+## Interpretation of Imputation Results
+
+The number of missing values decreased from 100,975 to 69,600 after applying mean, median, and mode imputation, representing a reduction of approximately 31.07%.
+
+Grouped mode imputation substantially reduced missing values in the number of bedrooms, bathrooms, and parking spaces, while grouped median imputation reduced missing land size values.
+
+The remaining missing values were deliberately retained where reliable replacement values could not be established.
+
+Although imputation improves data completeness, the estimated values may affect variability and relationships between variables. Therefore, the original and processed datasets should be compared during subsequent analysis.
+
+Importantly, all 34,857 observations were preserved during this stage.
+
+
+# Duplicate Detection and Treatment
+
+Duplicate records are a common data quality issue that may introduce bias by increasing the representation of particular observations.
+
+In this study, two types of duplicates are investigated: exact duplicates and potential duplicates.
+
+## Exact Duplicate Detection
+
+An exact duplicate occurs when two or more observations contain identical values across all variables.
+
+```{r exact-duplicate-detection}
+duplicate_mask <- duplicated(housing_raw)
+
+sum(duplicate_mask)
+```
+
+The `duplicated()` function compares complete records and returns TRUE for observations that duplicate an earlier observation. The `sum()` function calculates the number of additional duplicate records.
+
+The original dataset is used for duplicate detection because imputation may cause originally different records to become identical.
+
+## Inspecting Duplicate Records
+
+```{r inspect-duplicates}
+duplicate_members <- duplicated(housing_raw) |
+  duplicated(housing_raw, fromLast = TRUE)
+
+housing_raw %>%
+  mutate(Source_Row = row_number()) %>%
+  filter(duplicate_members) %>%
+  select(
+    Source_Row, Suburb, Address, Date,
+    Type, Rooms, Price, Method
+  ) %>%
+  knitr::kable(
+    caption = "Records involved in exact duplication"
+  )
+```
+
+The `fromLast = TRUE` argument detects duplicated observations from the end of the dataset.
+
+The logical OR operator `|` combines both duplicate indicators, allowing all records involved in duplication to be inspected, including the first occurrence.
+
+The `row_number()` function identifies each record's original row position.
+
+This inspection was performed to understand which observations were duplicated before removing them.
+
+## Potential Duplicate Detection
+
+Records sharing the same property address and date may represent repeated information. However, differences in other variables may indicate distinct records or inconsistencies that require further investigation.
+
+```{r potential-duplicates}
+potential_duplicates <- housing_raw %>%
+  count(
+    Suburb, Address, Date,
+    name = "Records"
+  ) %>%
+  filter(Records > 1) %>%
+  arrange(desc(Records))
+
+knitr::kable(
+  potential_duplicates,
+  caption = "Potential duplicate property records"
+)
+```
+
+The `count()` function groups observations by suburb, address, and date and calculates the number of records within each group.
+
+The `filter()` function identifies groups containing more than one observation.
+
+These variables were selected as a practical combination for identifying potentially repeated property records.
+
+### Inspecting Potential Duplicates
+
+```{r inspect-potential-duplicates}
+housing_raw %>%
+  semi_join(
+    potential_duplicates,
+    by = c("Suburb", "Address", "Date")
+  ) %>%
+  select(
+    Suburb, Address, Date,
+    Type, Rooms, Price, Method, SellerG
+  ) %>%
+  arrange(Suburb, Address, Date) %>%
+  knitr::kable(
+    caption = "Comparison of potentially duplicated records"
+  )
+```
+
+The `semi_join()` function selects original observations that match the potential duplicate groups.
+
+The selected variables allow differences in property characteristics, prices, sale methods, and real estate agents to be examined.
+
+Potential duplicates are retained when their equivalence cannot be confirmed reliably.
+
+## Exact Duplicate Removal
+
+```{r duplicate-removal}
+housing_dedup <- housing_imputed[
+  !duplicate_mask, 
+]
+
+imputation_flags_dedup <- imputation_flags[
+  !duplicate_mask, , drop = FALSE
+]
+```
+
+The logical NOT operator `!` reverses the duplicate indicator, retaining the first occurrence of each exact record.
+
+The duplicate indicator calculated from the original dataset is applied to the imputed dataset because the preceding imputation operations preserve the original row order.
+
+The imputation flags are filtered using the same indicator to maintain their alignment with the retained observations.
+
+This approach removes confirmed exact duplicates without unintentionally deleting observations that became similar after imputation.
+
+## Evaluating Duplicate Treatment
+
+```{r duplicate-treatment-results}
+duplicate_summary <- tibble(
+  Metric = c(
+    "Total observations",
+    "Exact duplicate records",
+    "Total missing values"
+  ),
+  Before = c(
+    nrow(housing_imputed),
+    sum(duplicated(housing_imputed)),
+    sum(is.na(housing_imputed))
+  ),
+  After = c(
+    nrow(housing_dedup),
+    sum(duplicated(housing_dedup)),
+    sum(is.na(housing_dedup))
+  )
+)
+
+knitr::kable(
+  duplicate_summary,
+  caption = "Data quality before and after duplicate removal"
+)
+
+stopifnot(
+  nrow(housing_dedup) ==
+    nrow(housing_imputed) - sum(duplicate_mask)
+)
+```
+
+The comparison table evaluates the effect of duplicate removal on dataset size and quality.
+
+The `stopifnot()` function verifies that only the records identified by the original duplicate indicator have been removed.
+
+A numerical comparison table was selected instead of a chart because the removal of one duplicate record represents a very small change in dataset size.
+
+## Interpretation of Duplicate Treatment
+
+The original dataset contained one additional exact duplicate record.
+
+After removing the repeated observation, the dataset contains 34,856 observations.
+
+Potential duplicate records were retained because differences in their attributes prevent their equivalence from being established with certainty.
+
+This conservative approach improves data quality while minimizing the risk of losing valid property information.
+
+
+# Outlier Detection and Treatment
+
+Outliers are observations that differ substantially from the general distribution of data. They may represent measurement errors, data entry problems, or genuine extreme observations.
+
+In this study, two statistical approaches are applied: the Interquartile Range (IQR) method and the Z-score method.
+
+## Selecting Variables for Outlier Detection
+
+The variables Price, Landsize, BuildingArea, and Distance were selected because they represent quantitative measurements with different ranges and distribution characteristics.
+
+Outlier thresholds are estimated using originally observed values after exact duplicate removal. Imputed values are excluded from threshold estimation to avoid introducing artificial changes in the statistical distribution.
+
+```{r outlier-data-preparation}
+outlier_vars <- c(
+  "Price",
+  "Landsize",
+  "BuildingArea",
+  "Distance"
+)
+
+housing_observed <- housing_raw[
+  !duplicate_mask, 
+]
+
+outlier_long <- housing_observed %>%
+  mutate(
+    Source_Row = which(!duplicate_mask)
+  ) %>%
+  select(
+    Source_Row,
+    Type,
+    Suburb,
+    all_of(outlier_vars)
+  ) %>%
+  pivot_longer(
+    cols = all_of(outlier_vars),
+    names_to = "Variable",
+    values_to = "Value"
+  ) %>%
+  filter(!is.na(Value))
+```
+
+The `all_of()` function selects the specified variables, while `pivot_longer()` reorganizes them into a common structure that supports the application and comparison of outlier detection methods.
+
+The `which()` function retains the original row positions for traceability. The `filter()` function excludes missing values from this statistical calculation without deleting them from the main dataset.
+
+## Interquartile Range Method
+
+The IQR measures the spread of the central 50% of observations.
+
+$$
+IQR = Q_3-Q_1
+$$
+
+The conventional lower and upper outlier boundaries are calculated as:
+
+$$
+Lower\ Bound = Q_1-1.5 \times IQR
+$$
+
+$$
+Upper\ Bound = Q_3+1.5 \times IQR
+$$
+
+Observations outside these boundaries are flagged as potential outliers.
+
+The IQR method is selected because quartiles are less sensitive to extreme observations than the mean and standard deviation, making it particularly useful for skewed variables.
+
+## Z-score Method
+
+The Z-score measures the number of standard deviations separating an observation from the sample mean.
+
+$$
+z = \frac{x-\bar{x}}{s}
+$$
+
+Where:
+
+- x represents the observed value.
+- The sample mean represents the central value.
+- s represents the sample standard deviation.
+
+In this study, observations with an absolute Z-score greater than 3 are flagged as potential outliers.
+
+The Z-score method is used to provide a complementary perspective based on the mean and standard deviation. The threshold of 3 is a conventional screening rule, not proof that an observation is incorrect.
+
+## Calculating Outlier Boundaries
+
+```{r outlier-boundaries}
+outlier_limits <- outlier_long %>%
+  group_by(Variable) %>%
+  summarise(
+    Q1 = quantile(Value, 0.25),
+    Q3 = quantile(Value, 0.75),
+    IQR = Q3 - Q1,
+    IQR_Lower = Q1 - 1.5 * IQR,
+    IQR_Upper = Q3 + 1.5 * IQR,
+    Mean = mean(Value),
+    SD = sd(Value),
+    Z_Lower = Mean - 3 * SD,
+    Z_Upper = Mean + 3 * SD,
+    .groups = "drop"
+  )
+
+outlier_limits %>%
+  select(
+    Variable, Q1, Q3, IQR,
+    IQR_Lower, IQR_Upper,
+    Z_Lower, Z_Upper
+  ) %>%
+  knitr::kable(
+    digits = 2,
+    caption = "Statistical outlier boundaries"
+  )
+```
+
+The `quantile()` function calculates the first and third quartiles, while `mean()` and `sd()` calculate the mean and sample standard deviation.
+
+The `summarise()` function calculates the statistical boundaries for each selected variable independently.
+
+## Comparing IQR and Z-score Detection
+
+```{r outlier-method-comparison}
+outlier_checked <- outlier_long %>%
+  left_join(
+    outlier_limits,
+    by = "Variable"
+  ) %>%
+  mutate(
+    IQR_Flag = Value < IQR_Lower |
+      Value > IQR_Upper,
+
+    Z_Score = (Value - Mean) / SD,
+
+    Z_Flag = abs(Z_Score) > 3
+  )
+
+outlier_summary <- outlier_checked %>%
+  group_by(Variable) %>%
+  summarise(
+    Observed = n(),
+    IQR_Count = sum(IQR_Flag),
+    Z_Count = sum(Z_Flag),
+    Both_Methods = sum(IQR_Flag & Z_Flag),
+    IQR_Percentage = round(
+      IQR_Count / Observed * 100, 2
+    ),
+    Z_Percentage = round(
+      Z_Count / Observed * 100, 2
+    ),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  outlier_summary,
+  caption = "Comparison of IQR and Z-score detection"
+)
+```
+
+The `left_join()` function associates each observation with the corresponding variable's statistical boundaries.
+
+The `mutate()` function creates indicators for both detection methods. The `abs()` function calculates the absolute Z-score.
+
+The number of observations identified by both methods is calculated using the logical AND operator.
+
+The percentages are calculated relative to the number of observed values for each variable, allowing fairer comparisons between variables with different levels of missingness.
+
+## Outlier Visualization
+
+### Boxplots
+
+```{r outlier-boxplots}
+ggplot(outlier_long, aes(x = "", y = Value)) +
+  geom_boxplot(
+    fill = "lightblue",
+    outlier.colour = "red",
+    outlier.alpha = 0.4
+  ) +
+  facet_wrap(
+    ~ Variable,
+    scales = "free_y",
+    ncol = 2
+  ) +
+  labs(
+    title = "Distribution and Potential Outliers",
+    x = NULL,
+    y = "Observed Value"
+  ) +
+  theme_minimal()
+```
+
+The `geom_boxplot()` function visualizes the median, quartiles, dispersion, and observations outside the conventional IQR whiskers.
+
+A boxplot was selected because it directly represents the statistical concepts underlying the IQR method.
+
+The `facet_wrap()` function creates a separate plot for each variable. Independent vertical scales are used because property prices, area measurements, and distances have different units and numerical ranges.
+
+### Comparing Detection Methods
+
+```{r outlier-comparison-chart}
+outlier_summary %>%
+  select(
+    Variable,
+    IQR_Percentage,
+    Z_Percentage
+  ) %>%
+  pivot_longer(
+    cols = c(
+      IQR_Percentage,
+      Z_Percentage
+    ),
+    names_to = "Method",
+    values_to = "Percentage"
+  ) %>%
+  ggplot(
+    aes(
+      x = Variable,
+      y = Percentage,
+      fill = Method
+    )
+  ) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Comparison of Outlier Detection Methods",
+    x = "Variable",
+    y = "Flagged Observations (%)",
+    fill = "Detection Method"
+  ) +
+  theme_minimal()
+```
+
+A grouped bar chart was selected to compare the percentages identified by each method across the selected variables.
+
+The use of percentages instead of raw counts accounts for differences in the number of available observations.
+
+## Investigating Extreme Observations
+
+```{r extreme-observations}
+outlier_checked %>%
+  group_by(Variable) %>%
+  slice_max(
+    order_by = Value,
+    n = 3,
+    with_ties = FALSE
+  ) %>%
+  ungroup() %>%
+  select(
+    Variable,
+    Source_Row,
+    Suburb,
+    Type,
+    Value,
+    IQR_Flag,
+    Z_Flag
+  ) %>%
+  knitr::kable(
+    caption = "Largest observed values by variable"
+  )
+```
+
+The `slice_max()` function selects the three largest observations for each variable.
+
+Inspecting the original observations provides additional context before determining whether a statistically unusual value represents a data quality problem or a genuine extreme measurement.
+
+## Outlier Treatment Strategy
+
+Statistically identified outliers should not automatically be removed because extreme property prices, large land areas, and distant properties may represent valid observations.
+
+Therefore, the original observed values are retained in the main dataset.
+
+```{r retain-main-data}
+housing_treated <- housing_dedup
+```
+
+A separate capped dataset is created for sensitivity analysis to investigate how extreme observations influence summary statistics.
+
+### IQR-based Capping
+
+Capping replaces values outside specified boundaries with the corresponding boundary values. This approach limits the influence of extreme observations without removing entire records.
+
+```{r outlier-capping}
+cap_iqr <- function(x, variable) {
+
+  limits <- outlier_limits %>%
+    filter(Variable == variable)
+
+  pmin(
+    pmax(x, limits$IQR_Lower),
+    limits$IQR_Upper
+  )
+}
+
+cap_vars <- c(
+  "Price",
+  "Landsize",
+  "BuildingArea"
+)
+
+housing_capped <- housing_treated %>%
+  mutate(
+    across(
+      all_of(cap_vars),
+      ~ cap_iqr(.x, cur_column())
+    )
+  )
+```
+
+The `pmax()` function increases values below the lower boundary to that boundary, while `pmin()` decreases values above the upper boundary to the upper boundary.
+
+The `cur_column()` function identifies the variable currently being processed.
+
+IQR-based capping was selected for the sensitivity analysis because it is less dependent on the mean and standard deviation.
+
+Distance was not capped because properties located far from the city center may represent meaningful geographical variation.
+
+The capped values are analytical adjustments and should not be interpreted as corrected property measurements.
+
+## Evaluating Outlier Treatment
+
+```{r outlier-treatment-evaluation}
+capping_summary <- map_dfr(
+  cap_vars,
+  function(v) {
+
+    before <- housing_treated[[v]]
+    after <- housing_capped[[v]]
+
+    tibble(
+      Variable = v,
+      Capped_Values = sum(
+        before != after,
+        na.rm = TRUE
+      ),
+      Mean_Before = mean(
+        before, na.rm = TRUE
+      ),
+      Mean_After = mean(
+        after, na.rm = TRUE
+      ),
+      SD_Before = sd(
+        before, na.rm = TRUE
+      ),
+      SD_After = sd(
+        after, na.rm = TRUE
+      )
+    )
+  }
+)
+
+knitr::kable(
+  capping_summary,
+  digits = 2,
+  caption = "Statistical comparison before and after capping"
+)
+
+stopifnot(
+  nrow(housing_treated) ==
+    nrow(housing_capped),
+
+  sum(is.na(housing_treated)) ==
+    sum(is.na(housing_capped))
+)
+```
+
+The `map_dfr()` function applies the comparison to each selected variable and combines the results into a single table.
+
+The comparison evaluates how capping affects the mean and standard deviation.
+
+The `stopifnot()` function verifies that capping does not change the number of observations or the total number of missing values.
+
+The main dataset remains unchanged, while the capped dataset is retained separately for sensitivity analysis.
+
+
+## Interpretation of Outlier Treatment Results
+
+The IQR method identified more potential outliers than the Z-score method across all four selected variables.
+
+This difference can be explained partly by the sensitivity of the mean and standard deviation to extreme observations, particularly in skewed distributions.
+
+IQR-based capping reduced the mean and standard deviation of Price, Landsize, and BuildingArea. The substantial reduction in land size variability demonstrates the influence of extreme observations on descriptive statistics.
+
+However, reducing variability does not necessarily mean improving data accuracy. Therefore, the original measurements were retained in the main dataset, while the capped dataset was preserved for sensitivity analysis.
+
+
+# Normalization and Standardization
+
+Data transformation is an important preprocessing technique used to prepare variables for subsequent analysis.
+
+Shah (2020, Section 2.4.3, p. 51) identifies min-max normalization and Z-score normalization among common data transformation techniques.
+
+The selected housing variables have different measurement units and numerical ranges. Feature scaling reduces these differences, particularly for analytical methods that are sensitive to numerical magnitude.
+
+## Selecting Variables for Scaling
+
+The following quantitative variables were selected:
+
+- Price
+- Rooms
+- Distance
+- Landsize
+- BuildingArea
+
+These variables represent measurable property characteristics. Categorical variables and numerical identifiers, such as Postcode, are excluded because their numerical representation does not indicate measurable magnitude.
+
+```{r scaling-variables}
+scale_vars <- c(
+  "Price",
+  "Rooms",
+  "Distance",
+  "Landsize",
+  "BuildingArea"
+)
+```
+
+The main dataset is used rather than the capped dataset so that meaningful extreme observations remain represented.
+
+## Min-Max Normalization
+
+Min-max normalization transforms observed numerical values into a fixed range between zero and one.
+
+$$
+x' = \frac{x-x_{min}}{x_{max}-x_{min}}
+$$
+
+```{r min-max-normalization}
+normalize_minmax <- function(x) {
+
+  minimum <- min(x, na.rm = TRUE)
+  maximum <- max(x, na.rm = TRUE)
+
+  stopifnot(
+    is.finite(minimum),
+    is.finite(maximum),
+    maximum > minimum
+  )
+
+  (x - minimum) / (maximum - minimum)
+}
+
+housing_normalized <- housing_treated %>%
+  mutate(
+    across(
+      all_of(scale_vars),
+      normalize_minmax
+    )
+  )
+```
+
+The `min()` and `max()` functions identify the observed boundaries of each variable.
+
+The `stopifnot()` function verifies that the boundaries are finite and that the variable has a non-zero range, avoiding division by zero.
+
+The `across()` function applies the normalization function independently to each selected variable.
+
+Min-max normalization was selected because it transforms variables measured in different units into a common numerical range.
+
+However, this method is sensitive to extreme minimum and maximum values.
+
+## Z-score Standardization
+
+Z-score standardization transforms numerical observations by subtracting the mean and dividing by the sample standard deviation.
+
+$$
+z = \frac{x-\bar{x}}{s}
+$$
+
+```{r z-score-standardization}
+standardize_z <- function(x) {
+
+  average <- mean(x, na.rm = TRUE)
+  deviation <- sd(x, na.rm = TRUE)
+
+  stopifnot(
+    is.finite(average),
+    is.finite(deviation),
+    deviation > 0
+  )
+
+  (x - average) / deviation
+}
+
+housing_standardized <- housing_treated %>%
+  mutate(
+    across(
+      all_of(scale_vars),
+      standardize_z
+    )
+  )
+```
+
+The `mean()` function calculates the arithmetic mean, while `sd()` calculates the sample standard deviation.
+
+Standardization was selected because it expresses observations relative to their distribution rather than restricting them to a fixed range.
+
+The resulting observed values have an approximate mean of zero and a standard deviation of one.
+
+Unlike min-max normalization, standardized values may be positive or negative.
+
+## Evaluating the Scaling Results
+
+```{r scaling-comparison}
+scaling_summary <- map_dfr(
+  scale_vars,
+  function(v) {
+
+    original <- housing_treated[[v]]
+    normalized <- housing_normalized[[v]]
+    standardized <- housing_standardized[[v]]
+
+    tibble(
+      Variable = v,
+      Original_Min = min(
+        original, na.rm = TRUE
+      ),
+      Original_Max = max(
+        original, na.rm = TRUE
+      ),
+      Normalized_Min = min(
+        normalized, na.rm = TRUE
+      ),
+      Normalized_Max = max(
+        normalized, na.rm = TRUE
+      ),
+      Standardized_Mean = mean(
+        standardized, na.rm = TRUE
+      ),
+      Standardized_SD = sd(
+        standardized, na.rm = TRUE
+      )
+    )
+  }
+)
+
+knitr::kable(
+  scaling_summary,
+  digits = 4,
+  caption = "Comparison of normalization and standardization"
+)
+```
+
+The comparison table evaluates whether each transformation achieved its expected statistical properties.
+
+For normalized variables, the observed minimum should be zero and the maximum should be one.
+
+For standardized variables, the observed mean should be approximately zero and the sample standard deviation should be one.
+
+## Validation of Scaling
+
+```{r scaling-validation}
+stopifnot(
+
+  all(abs(
+    scaling_summary$Normalized_Min
+  ) < 1e-8),
+
+  all(abs(
+    scaling_summary$Normalized_Max - 1
+  ) < 1e-8),
+
+  all(abs(
+    scaling_summary$Standardized_Mean
+  ) < 1e-8),
+
+  all(abs(
+    scaling_summary$Standardized_SD - 1
+  ) < 1e-8),
+
+  identical(
+    is.na(housing_treated),
+    is.na(housing_normalized)
+  ),
+
+  identical(
+    is.na(housing_treated),
+    is.na(housing_standardized)
+  )
+)
+```
+
+The validation checks confirm that both transformations achieved the expected properties and preserved the original missing-value positions.
+
+A small numerical tolerance is used to account for floating-point arithmetic.
+
+## Visual Comparison of Scaling Methods
+
+```{r scaling-visualization, fig.height=8}
+price_scaling <- bind_rows(
+
+  tibble(
+    Stage = "Original - AUD",
+    Value = housing_treated$Price
+  ),
+
+  tibble(
+    Stage = "Min-Max Normalized",
+    Value = housing_normalized$Price
+  ),
+
+  tibble(
+    Stage = "Z-score Standardized",
+    Value = housing_standardized$Price
+  )
+
+) %>%
+  mutate(
+    Stage = factor(
+      Stage,
+      levels = c(
+        "Original - AUD",
+        "Min-Max Normalized",
+        "Z-score Standardized"
+      )
+    )
+  )
+
+ggplot(
+  price_scaling,
+  aes(x = Value)
+) +
+  geom_histogram(
+    bins = 35,
+    fill = "steelblue",
+    color = "white",
+    na.rm = TRUE
+  ) +
+  facet_wrap(
+    ~ Stage,
+    scales = "free_x",
+    ncol = 1
+  ) +
+  labs(
+    title = "Property Price Distribution Before and After Scaling",
+    x = "Value on Corresponding Scale",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+```
+
+The `bind_rows()` function combines the three versions of the price variable into one table for visual comparison.
+
+The `factor()` function specifies the order of the visualization panels.
+
+A histogram was selected to compare the distribution shape before and after scaling. The `facet_wrap()` function uses independent horizontal scales because the original, normalized, and standardized values have different numerical ranges.
+
+Both scaling methods are linear transformations. Therefore, they change the numerical scale without eliminating the underlying skewness or extreme observations.
+
+## Interpretation of Scaling Results
+
+Min-max normalization and Z-score standardization provide two different approaches to feature scaling.
+
+Normalization transforms the observed data into a common bounded range, while standardization expresses observations in terms of standard deviations from the mean.
+
+Neither method automatically resolves skewness, missing values, or outliers.
+
+The normalized and standardized datasets are retained separately, while the main dataset preserves the original units for interpretable market analysis.
+
+
+
+# Categorical Encoding
+
+Categorical encoding is a data transformation technique used to represent categorical information in a numerical format.
+
+Therefore, the encoding technique should preserve the categorical meaning of these variables without introducing artificial numerical relationships.
+
+## Categorical Variable Assessment
+
+Before applying encoding, the number of unique categories and missing values in each selected categorical variable is investigated.
+
+```{r categorical-assessment}
+categorical_vars <- c(
+  "Type",
+  "Method",
+  "Regionname",
+  "CouncilArea",
+  "Postcode",
+  "Suburb",
+  "SellerG",
+  "Address"
+)
+
+categorical_summary <- map_dfr(
+  categorical_vars,
+  function(v) {
+
+    tibble(
+      Variable = v,
+      Unique_Categories = n_distinct(
+        housing_treated[[v]],
+        na.rm = TRUE
+      ),
+      Missing_Values = sum(
+        is.na(housing_treated[[v]])
+      )
+    )
+  }
+)
+
+knitr::kable(
+  categorical_summary,
+  caption = "Categorical variable assessment"
+)
+```
+
+The `n_distinct()` function calculates the number of unique observed categories, while `is.na()` and `sum()` calculate the number of missing observations.
+
+This assessment supports the selection of categorical variables suitable for encoding.
+
+Variables with many distinct categories may produce a large number of additional columns.
+
+## Selecting an Encoding Method
+
+Label encoding assigns numerical codes to categories. However, using these codes as numerical measurements may introduce artificial ordering or distance relationships.
+
+One-hot encoding creates a separate binary indicator for each category.
+
+Since Type, Method, and Regionname are nominal variables, one-hot encoding is selected to preserve their categorical nature.
+
+```{r encoding-selection}
+encoding_vars <- c(
+  "Type",
+  "Method",
+  "Regionname"
+)
+```
+
+These variables were selected because they contain a relatively small number of categories and represent meaningful property characteristics.
+
+Variables such as Address, Suburb, and SellerG are retained in their original format to avoid unnecessary increases in dimensionality.
+
+## Handling Missing Categories
+
+Some geographical information remains missing after the imputation stage.
+
+Rather than assigning an unsupported geographical category, missing categorical observations are represented by an explicit Unknown category in the encoded dataset.
+
+```{r encoding-missing-values}
+encoding_input <- housing_treated %>%
+  select(
+    all_of(encoding_vars)
+  ) %>%
+  mutate(
+    across(
+      everything(),
+      ~ replace_na(.x, "Unknown")
+    )
+  )
+```
+
+The `replace_na()` function replaces missing categorical values with the label Unknown.
+
+This label indicates unavailable information rather than an estimated geographical location.
+
+The original categorical variables in the main dataset remain unchanged.
+
+## Applying One-Hot Encoding
+
+```{r one-hot-function}
+one_hot_encode <- function(x, prefix) {
+
+  category <- factor(x)
+
+  encoded_matrix <- model.matrix(
+    ~ category - 1
+  )
+
+  colnames(encoded_matrix) <- paste0(
+    prefix,
+    "_",
+    make.names(
+      levels(category),
+      unique = TRUE
+    )
+  )
+
+  as_tibble(encoded_matrix)
+}
+```
+
+The `factor()` function represents the selected values as categorical levels.
+
+The `model.matrix()` function converts the categorical variable into numerical indicator columns.
+
+The formula `~ category - 1` removes the intercept and allows the separate encoding of all levels of the individual categorical variable.
+
+The `levels()` function identifies the available categories, while `make.names()` generates valid and unique column names within each variable.
+
+The `paste0()` function combines the variable name with the category name.
+
+```{r apply-one-hot-encoding}
+dummy_blocks <- map(
+  encoding_vars,
+  function(v) {
+    one_hot_encode(
+      encoding_input[[v]],
+      v
+    )
+  }
+)
+
+names(dummy_blocks) <- encoding_vars
+
+encoded_features <- bind_cols(
+  dummy_blocks
+)
+
+housing_encoded <- bind_cols(
+
+  housing_treated %>%
+    select(
+      -all_of(encoding_vars)
+    ),
+
+  encoded_features
+)
+```
+
+The `map()` function applies one-hot encoding independently to each selected categorical variable.
+
+The `bind_cols()` function combines the resulting binary columns.
+
+The original selected categorical columns are removed from the encoded version to avoid unnecessary duplication of information.
+
+Other variables remain in their original format.
+
+## Inspecting Encoded Values
+
+```{r inspect-encoded-values}
+bind_cols(
+
+  housing_treated %>%
+    select(Type),
+
+  encoded_features %>%
+    select(
+      starts_with("Type_")
+    )
+
+) %>%
+  distinct() %>%
+  knitr::kable(
+    caption = "One-hot representation of property types"
+  )
+```
+
+The `starts_with()` function selects columns associated with property type.
+
+The `distinct()` function displays the unique encoding combinations.
+
+This table demonstrates that each property type is represented by a separate binary indicator rather than an arbitrary numerical order.
+
+## Evaluating Encoding Results
+
+```{r encoding-evaluation}
+encoding_summary <- map_dfr(
+  encoding_vars,
+  function(v) {
+
+    tibble(
+      Variable = v,
+
+      Original_Categories = n_distinct(
+        housing_treated[[v]],
+        na.rm = TRUE
+      ),
+
+      Missing_Values = sum(
+        is.na(housing_treated[[v]])
+      ),
+
+      Encoded_Columns = ncol(
+        dummy_blocks[[v]]
+      ),
+
+      Valid_One_Hot = all(
+        rowSums(dummy_blocks[[v]]) == 1
+      )
+    )
+  }
+)
+
+knitr::kable(
+  encoding_summary,
+  caption = "Evaluation of one-hot encoding"
+)
+```
+
+The `rowSums()` function calculates the sum of binary indicators for each observation within an encoded categorical variable.
+
+A valid one-hot representation should contain exactly one active category for each observation, including the Unknown category when required.
+
+## Dataset Dimension Comparison
+
+```{r encoding-dimensions}
+tibble(
+  Dataset = c(
+    "Before Encoding",
+    "After Encoding"
+  ),
+  Rows = c(
+    nrow(housing_treated),
+    nrow(housing_encoded)
+  ),
+  Columns = c(
+    ncol(housing_treated),
+    ncol(housing_encoded)
+  )
+) %>%
+  knitr::kable(
+    caption = "Dataset dimensions before and after encoding"
+  )
+```
+
+A numerical comparison table was selected because it clearly illustrates the change in dimensionality without requiring an additional visualization.
+
+## Validation of Encoding
+
+```{r encoding-validation}
+stopifnot(
+
+  nrow(housing_encoded) ==
+    nrow(housing_treated),
+
+  all(encoding_summary$Valid_One_Hot),
+
+  all(
+    as.matrix(encoded_features) %in% c(0, 1)
+  ),
+
+  sum(is.na(encoded_features)) == 0
+)
+```
+
+These checks confirm that no observations were removed, the generated indicators contain only binary values, and every observation has one active category within each encoded variable.
+
+## Interpretation of Encoding Results
+
+One-hot encoding transforms selected nominal variables into binary indicators without introducing artificial numerical ordering.
+
+The transformation increases the number of columns while preserving the original number of observations.
+
+Missing geographical categories are represented explicitly rather than replaced with unsupported geographical information.
+
+The encoded dataset is retained separately from the main dataset. It provides a numerical representation of the selected categorical features for subsequent analytical applications.
+
+
+# Data Transformation
+
+Data transformation converts data into formats and representations that are more suitable for analysis.
+
+In this study, additional transformation techniques are applied to improve the analytical representation of property characteristics.
+
+The original variables are preserved to maintain data interpretability.
+
+## Date Transformation
+
+The Date variable is originally stored as a character variable in day-month-year format.
+
+Converting this variable into a date format enables chronological analysis and the extraction of temporal features.
+
+```{r date-transformation}
+housing_transformed <- housing_treated %>%
+  mutate(
+    SaleDate = lubridate::dmy(Date),
+
+    SaleYear = lubridate::year(SaleDate),
+
+    SaleMonth = lubridate::floor_date(
+      SaleDate,
+      unit = "month"
+    )
+  )
+```
+
+The `dmy()` function converts character values into dates using the day-month-year format.
+
+The `year()` function extracts the calendar year, while `floor_date()` groups dates by calendar month.
+
+The original Date variable is retained to preserve the source information.
+
+### Validating Date Transformation
+
+```{r date-transformation-validation}
+housing_transformed %>%
+  summarise(
+    First_Date = min(
+      SaleDate, na.rm = TRUE
+    ),
+    Last_Date = max(
+      SaleDate, na.rm = TRUE
+    ),
+    Parsing_Failures = sum(
+      !is.na(Date) & is.na(SaleDate)
+    )
+  ) %>%
+  knitr::kable(
+    caption = "Date transformation validation"
+  )
+```
+
+The number of parsing failures is calculated to determine whether any originally available date values could not be converted successfully.
+
+Date transformation was selected because character-based dates cannot be reliably used for chronological calculations and temporal comparisons without appropriate conversion.
+
+## Log Transformation
+
+The initial exploratory analysis revealed that property prices have a positively skewed distribution.
+
+A logarithmic transformation is applied to reduce the influence of large numerical values and provide a more balanced representation of the price distribution.
+
+The natural logarithmic transformation is defined as:
+
+$$
+x' = \ln(x)
+$$
+
+Since the logarithm requires positive values, the transformation is restricted to positive property prices.
+
+```{r log-transformation}
+housing_transformed <- housing_transformed %>%
+  mutate(
+    Log_Price = log(
+      if_else(
+        Price > 0,
+        Price,
+        NA_real_
+      )
+    )
+  )
+```
+
+The `if_else()` function identifies positive prices and assigns NA to observations that do not satisfy this condition.
+
+The `log()` function calculates the natural logarithm of each eligible observation.
+
+Log transformation was selected because property prices contain a long right tail and several extremely large observations.
+
+Unlike normalization and standardization, logarithmic transformation is nonlinear and can change the shape of the distribution.
+
+### Evaluating Skewness
+
+Skewness describes the degree of asymmetry in a numerical distribution.
+
+A moment-based skewness measure is calculated before and after the logarithmic transformation.
+
+```{r skewness-comparison}
+calculate_skewness <- function(x) {
+
+  observed <- x[is.finite(x)]
+
+  centered <- observed - mean(observed)
+
+  second_moment <- mean(centered^2)
+
+  if (second_moment == 0) {
+    return(NA_real_)
+  }
+
+  mean(centered^3) /
+    second_moment^(3 / 2)
+}
+
+skewness_summary <- tibble(
+  Variable = c(
+    "Original Price",
+    "Log-transformed Price"
+  ),
+
+  Skewness = c(
+    calculate_skewness(
+      housing_transformed$Price
+    ),
+
+    calculate_skewness(
+      housing_transformed$Log_Price
+    )
+  )
+)
+
+knitr::kable(
+  skewness_summary,
+  digits = 4,
+  caption = "Price skewness before and after log transformation"
+)
+```
+
+The `is.finite()` function identifies finite numerical observations.
+
+The function calculates standardized third-moment skewness using the centered observations and their second moment.
+
+A positive skewness value indicates a right-skewed distribution, while a value closer to zero suggests greater symmetry.
+
+### Visual Comparison of Price Distributions
+
+```{r log-transformation-visualization, fig.height=6}
+housing_transformed %>%
+  select(
+    Price,
+    Log_Price
+  ) %>%
+  pivot_longer(
+    cols = everything(),
+    names_to = "Transformation",
+    values_to = "Value"
+  ) %>%
+  ggplot(
+    aes(x = Value)
+  ) +
+  geom_histogram(
+    bins = 35,
+    fill = "steelblue",
+    color = "white",
+    na.rm = TRUE
+  ) +
+  facet_wrap(
+    ~ Transformation,
+    scales = "free_x",
+    ncol = 1
+  ) +
+  labs(
+    title = "Price Distribution Before and After Log Transformation",
+    x = "Value on Corresponding Scale",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+```
+
+A histogram was selected because it provides a visual representation of distribution shape and skewness.
+
+Independent horizontal scales are used because the original and logarithmically transformed prices have different numerical representations.
+
+The logarithmic transformation may reduce skewness, but it does not guarantee a normal distribution.
+
+## Feature Engineering
+
+Feature engineering involves constructing new variables from existing information to provide additional analytical value.
+
+### Property Age
+
+The age of a property is calculated using the recorded year and the construction year.
+
+$$
+Property\ Age = SaleYear-YearBuilt
+$$
+
+However, the original YearBuilt variable contains missing and potentially inconsistent values.
+
+Before calculating property age, construction years are evaluated using three conditions:
+
+- Missing construction year.
+- Construction year later than the recorded property year.
+- Unusually early construction year.
+
+```{r property-age-transformation}
+housing_transformed <- housing_transformed %>%
+  mutate(
+
+    YearBuilt_Status = case_when(
+
+      is.na(YearBuilt) ~
+        "Missing",
+
+      is.na(SaleYear) ~
+        "Missing record year",
+
+      YearBuilt < 1800 ~
+        "Unusually early",
+
+      YearBuilt > SaleYear ~
+        "After record year",
+
+      TRUE ~
+        "Eligible"
+    ),
+
+    Property_Age = if_else(
+      YearBuilt_Status == "Eligible",
+      SaleYear - YearBuilt,
+      NA_real_
+    )
+  )
+```
+
+The `case_when()` function evaluates multiple conditions and assigns a corresponding construction-year status.
+
+The threshold of 1800 was selected as a dataset-specific screening rule because the observed construction year 1196 is substantially separated from the remaining construction years. This threshold does not establish that every observation above it is accurate.
+
+Construction years later than the recorded year are excluded from retrospective age calculations because they would produce negative property ages.
+
+The original YearBuilt values are retained rather than automatically corrected.
+
+### Construction Year Assessment
+
+```{r construction-year-assessment}
+housing_transformed %>%
+  count(
+    YearBuilt_Status,
+    sort = TRUE
+  ) %>%
+  knitr::kable(
+    caption = "Construction year validity assessment"
+  )
+```
+
+The `count()` function summarizes the number of records within each construction-year status.
+
+Property age was selected as a derived feature because it is more interpretable than the construction year when investigating relationships between property age and price.
+
+### Price Per Square Metre
+
+Another useful derived variable is the reported property price per square metre of building area.
+
+$$
+Price\ per\ m^2 =
+\frac{Price}{BuildingArea}
+$$
+
+```{r price-per-square-metre}
+housing_transformed <- housing_transformed %>%
+  mutate(
+
+    Price_per_m2 =
+      if_else(
+        Price > 0,
+        Price,
+        NA_real_
+      ) /
+      if_else(
+        BuildingArea > 0,
+        BuildingArea,
+        NA_real_
+      )
+  )
+```
+
+The `if_else()` function ensures that only positive property prices and positive building areas are used.
+
+Zero or missing building areas are excluded from this calculation to avoid undefined or misleading results.
+
+Price per square metre was selected because comparing total property prices alone may not account for differences in building size.
+
+However, this measure remains dependent on location, property type, land characteristics, and data availability.
+
+Therefore, it is used as an exploratory indicator rather than a complete measure of property value.
+
+## Data Discretization
+
+In this study, Distance is transformed into an ordered categorical variable to support comparisons between properties located at different distances from the city center.
+
+```{r distance-discretization}
+housing_transformed <- housing_transformed %>%
+  mutate(
+    Distance_Band = cut(
+      Distance,
+
+      breaks = c(
+        0, 5, 10, 20, Inf
+      ),
+
+      labels = c(
+        "0 to <5 km",
+        "5 to <10 km",
+        "10 to <20 km",
+        "20+ km"
+      ),
+
+      right = FALSE,
+
+      ordered_result = TRUE
+    )
+  )
+```
+
+The `cut()` function divides continuous numerical values into predefined intervals.
+
+The `breaks` argument defines the interval boundaries, while `labels` assigns descriptive category names.
+
+The `right = FALSE` argument includes the lower boundary and excludes the upper boundary of each interval.
+
+The `ordered_result = TRUE` argument preserves the natural ordering of the resulting categories.
+
+These intervals were selected as practical distance groups for exploratory analysis rather than universal geographical classifications.
+
+The original continuous Distance variable is retained because discretization reduces numerical detail.
+
+### Distance Band Frequency
+
+```{r distance-band-frequency}
+housing_transformed %>%
+  count(Distance_Band) %>%
+  mutate(
+    Percentage = round(
+      n / sum(n) * 100,
+      2
+    )
+  ) %>%
+  knitr::kable(
+    caption = "Frequency distribution of distance bands"
+  )
+```
+
+The frequency table evaluates how property observations are distributed across distance groups.
+
+This representation will support subsequent comparisons of property prices across different geographical distances.
+
+## Transformation Results
+
+```{r transformation-summary}
+transformed_vars <- c(
+  "SaleDate",
+  "SaleYear",
+  "SaleMonth",
+  "Log_Price",
+  "YearBuilt_Status",
+  "Property_Age",
+  "Price_per_m2",
+  "Distance_Band"
+)
+
+transformation_summary <- map_dfr(
+  transformed_vars,
+  function(v) {
+
+    tibble(
+      Variable = v,
+
+      Data_Type = paste(
+        class(housing_transformed[[v]]),
+        collapse = ", "
+      ),
+
+      Available = sum(
+        !is.na(housing_transformed[[v]])
+      ),
+
+      Missing = sum(
+        is.na(housing_transformed[[v]])
+      )
+    )
+  }
+)
+
+knitr::kable(
+  transformation_summary,
+  caption = "Summary of derived variables"
+)
+```
+
+The `class()` function identifies the R representation of each newly constructed variable.
+
+The summary table evaluates the availability of the derived information and identifies limitations caused by missing or inconsistent source values.
+
+## Transformation Validation
+
+```{r transformation-validation}
+stopifnot(
+
+  nrow(housing_transformed) ==
+    nrow(housing_treated),
+
+  identical(
+    housing_transformed[names(housing_treated)],
+    housing_treated
+  ),
+
+  all(
+    housing_transformed$Property_Age[
+      !is.na(housing_transformed$Property_Age)
+    ] >= 0
+  ),
+
+  all(
+    is.finite(
+      na.omit(housing_transformed$Price_per_m2)
+    )
+  )
+)
+```
+
+These validation checks confirm that no observations were removed, the original variables remain unchanged, calculated property ages are non-negative, and the price per square metre does not contain infinite values.
+
+The transformed dataset is retained for subsequent exploratory data analysis.
+
+
+# 11. Exploratory Data Analysis (EDA)
+
+Exploratory Data Analysis (EDA) involves investigating data using descriptive statistics and visualization techniques to identify patterns, relationships, and potential insights.
+
+this section investigates the relationships between property prices, property characteristics, geographical distance, and time.
+
+## 11.1 Price Analysis by Property Type
+
+The first research question investigates whether property prices differ across property types.
+
+```{r eda-property-type}
+eda_data <- housing_transformed %>%
+  mutate(
+    Property_Type = case_when(
+      Type == "h" ~ "House",
+      Type == "u" ~ "Unit",
+      Type == "t" ~ "Townhouse",
+      TRUE ~ as.character(Type)
+    )
+  )
+
+type_summary <- eda_data %>%
+  group_by(Property_Type) %>%
+  summarise(
+    Total_Records = n(),
+    Available_Prices = sum(!is.na(Price)),
+    Missing_Price_Percentage =
+      mean(is.na(Price)) * 100,
+    Median_Price = median(
+      Price, na.rm = TRUE
+    ),
+    Mean_Price = mean(
+      Price, na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  type_summary,
+  digits = 2,
+  caption = "Descriptive statistics by property type"
+)
+```
+
+The case_when() function converts property type codes into descriptive categories.
+
+The group_by() function groups observations by property type, while summarise() calculates descriptive statistics for each group.
+
+The median is particularly useful because property prices are positively skewed and contain extreme observations.
+
+The na.rm = TRUE argument excludes missing prices from the calculations without removing records from the original dataset.
+
+```{r eda-property-boxplot}
+ggplot(
+  eda_data,
+  aes(
+    x = Property_Type,
+    y = Price,
+    fill = Property_Type
+  )
+) +
+  geom_boxplot(
+    outlier.alpha = 0.2,
+    na.rm = TRUE
+  ) +
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+  labs(
+    title = "Property Price Distribution by Type",
+    x = "Property Type",
+    y = "Property Price (AUD)"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+A boxplot was selected because it displays the median, quartiles, spread, and potential outliers of property prices across categorical groups.
+
+The scale_y_continuous() function improves the readability of large monetary values without changing the underlying data.
+
+
+## 11.2 Relationship Between Distance and Property Price
+
+This analysis investigates how property prices vary according to distance from Melbourne's city center.
+
+The Distance_Band variable created during the data transformation stage is used to compare property prices across predefined geographical distance intervals.
+
+```{r eda-distance-summary}
+distance_summary <- eda_data %>%
+  filter(!is.na(Distance_Band)) %>%
+  group_by(Distance_Band) %>%
+  summarise(
+    Total_Records = n(),
+    Available_Prices = sum(!is.na(Price)),
+    Median_Price = median(
+      Price, na.rm = TRUE
+    ),
+    Mean_Price = mean(
+      Price, na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+knitr::kable(
+  distance_summary,
+  digits = 2,
+  caption = "Property price statistics by distance band"
+)
+```
+
+The filter() function excludes observations with an unknown distance band from this comparison.
+
+The group_by() and summarise() functions calculate property price statistics within each distance category.
+
+Median prices are used to reduce sensitivity to extreme price observations.
+
+```{r eda-distance-chart}
+ggplot(
+  distance_summary,
+  aes(
+    x = Distance_Band,
+    y = Median_Price
+  )
+) +
+  geom_col(fill = "steelblue") +
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+  labs(
+    title = "Median Property Price by Distance",
+    x = "Distance from City Center",
+    y = "Median Price (AUD)"
+  ) +
+  theme_minimal()
+```
+
+The geom_col() function was selected because median prices have already been calculated.
+
+A bar chart allows direct comparison of median property prices across the ordered distance categories.
+
+
+## 11.3 Correlation Analysis
+
+Correlation analysis is used to investigate the strength and direction of associations between numerical variables.
+
+Pearson correlation measures linear association, while Spearman correlation measures monotonic association using ranked observations.
+
+Both measures are included because the dataset contains skewed numerical distributions and potential outliers.
+
+```{r eda-correlation}
+correlation_variables <- c(
+  "Rooms",
+  "Distance",
+  "BuildingArea",
+  "Landsize"
+)
+
+correlation_results <- map_dfr(
+  correlation_variables,
+  function(v) {
+
+    valid <- complete.cases(
+      housing_observed[[v]],
+      housing_observed$Price
+    )
+
+    x <- housing_observed[[v]][valid]
+    y <- housing_observed$Price[valid]
+
+    tibble(
+      Variable = v,
+      Available_Pairs = length(x),
+      Pearson = cor(
+        x, y,
+        method = "pearson"
+      ),
+      Spearman = cor(
+        x, y,
+        method = "spearman"
+      )
+    )
+  }
+)
+
+knitr::kable(
+  correlation_results,
+  digits = 4,
+  caption = "Correlation of numerical variables with property price"
+)
+```
+
+The map_dfr() function applies the same correlation procedure to each selected numerical variable and combines the results into a single table.
+
+The complete.cases() function identifies observations where both property price and the selected variable are available.
+
+The cor() function calculates Pearson and Spearman correlation coefficients.
+
+The observed dataset is used to avoid introducing associations caused by imputed values.
+
+The number of available observations is reported because missing values result in different sample sizes across variables.
+
+
+### 11.3.1 Distance and Price Visualization
+
+```{r eda-distance-scatter}
+ggplot(
+  housing_observed,
+  aes(
+    x = Distance,
+    y = Price
+  )
+) +
+  geom_point(
+    alpha = 0.15,
+    size = 0.8,
+    color = "steelblue",
+    na.rm = TRUE
+  ) +
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+  labs(
+    title = "Relationship Between Distance and Property Price",
+    x = "Distance from City Center (km)",
+    y = "Property Price (AUD)"
+  ) +
+  theme_minimal()
+```
+
+A scatter plot was selected because both distance and property price are numerical variables.
+
+The geom_point() function represents each observation as a point.
+
+The alpha parameter reduces point opacity, improving visibility in areas where many observations overlap.
+
+The size parameter controls the point size.
+
+Correlation does not establish causation, as property prices may also depend on location, property type, building size, and other factors.
+
+
+## 11.4 Temporal Analysis of Property Prices
+
+Temporal analysis is conducted to investigate changes in recorded property prices over time.
+
+Monthly median prices are calculated using the SaleMonth variable created during data transformation.
+
+```{r eda-monthly-summary}
+monthly_summary <- eda_data %>%
+  group_by(SaleMonth) %>%
+  summarise(
+    Total_Records = n(),
+    Available_Prices = sum(!is.na(Price)),
+    Median_Price = median(
+      Price, na.rm = TRUE
+    ),
+    .groups = "drop"
+  ) %>%
+  complete(
+    SaleMonth = seq.Date(
+      min(SaleMonth),
+      max(SaleMonth),
+      by = "month"
+    ),
+    fill = list(
+      Total_Records = 0L,
+      Available_Prices = 0L
+    )
+  ) %>%
+  arrange(SaleMonth) %>%
+  mutate(
+    Plot_Median = if_else(
+      Available_Prices >= 30,
+      Median_Price,
+      NA_real_
+    )
+  )
+
+knitr::kable(
+  monthly_summary %>%
+    select(-Plot_Median),
+  caption = "Monthly property price statistics"
+)
+```
+
+The group_by() function groups property records by month.
+
+The complete() function identifies months that have no recorded observations, while arrange() orders months chronologically.
+
+A minimum of 30 available prices is used as a practical visualization rule to avoid emphasizing monthly medians calculated from very few observations.
+
+This threshold does not guarantee statistical representativeness, and all monthly results are retained in the summary table.
+
+```{r eda-monthly-chart}
+ggplot(
+  monthly_summary,
+  aes(
+    x = SaleMonth,
+    y = Plot_Median
+  )
+) +
+  geom_line(
+    group = 1,
+    color = "steelblue",
+    na.rm = TRUE
+  ) +
+  geom_point(
+    color = "steelblue",
+    size = 2,
+    na.rm = TRUE
+  ) +
+  scale_x_date(
+    date_breaks = "3 months",
+    date_labels = "%b %Y"
+  ) +
+  scale_y_continuous(
+    labels = scales::label_comma()
+  ) +
+  labs(
+    title = "Monthly Median Property Prices",
+    x = "Month",
+    y = "Median Price (AUD)"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1
+    )
+  )
+```
+
+The geom_line() function displays changes in monthly median prices over time, while geom_point() identifies individual monthly values.
+
+Months with insufficient or unavailable price observations are represented by missing values rather than fabricated estimates.
+
+The results describe recorded property prices and should not be interpreted as definitive market growth or decline because observation coverage and property characteristics vary over time.
+
+
+
+## Interpretation of EDA Results
+
+The exploratory analysis revealed several patterns within the Melbourne Housing Market dataset:
+
+- Houses recorded the highest median price (AUD 1,015,000), followed by townhouses (AUD 850,000) and units (AUD 580,000).
+
+- The median property price decreased from AUD 999,000 for properties located within 5 km of the city center to AUD 668,400 for properties located 20 km or more away.
+
+- The number of rooms showed a moderate positive association with property price, with a Pearson correlation coefficient of 0.4652.
+
+- Distance showed a negative association with property price, with a Pearson correlation coefficient of -0.2114.
+
+- Building area showed a substantial difference between Pearson (0.1008) and Spearman (0.5554) correlation coefficients, suggesting that linear correlation alone may not adequately describe the relationship.
+
+- Monthly median prices fluctuated throughout the observation period. However, incomplete temporal coverage and differences in property characteristics limit conclusions about overall market trends.
+
+These findings describe associations within the available dataset rather than causal relationships.
+
+Missing prices, incomplete property characteristics, and potential outliers should be considered when interpreting the results.
+
+
+
+# Before and After Preprocessing Comparison
+
+This section evaluates the effectiveness of the applied data preprocessing techniques by comparing the original dataset with the imputed and cleaned datasets.
+
+The main objective is to determine whether preprocessing improved data completeness, reduced duplication, and prepared the dataset for further analysis while preserving valuable information.
+
+## Data Quality Comparison
+
+Three dataset versions are compared:
+
+- Raw dataset: the original dataset before preprocessing.
+- Imputed dataset: the dataset after missing-value treatment.
+- Cleaned dataset: the dataset after missing-value treatment and duplicate removal.
+
+```{r preprocessing-quality-comparison}
+data_versions <- list(
+  Raw = housing_raw,
+  Imputed = housing_imputed,
+  Cleaned = housing_treated
+)
+
+quality_comparison <- imap_dfr(
+  data_versions,
+  function(data, stage) {
+    
+    tibble(
+      Stage = stage,
+      Observations = nrow(data),
+      Variables = ncol(data),
+      Missing_Values = sum(is.na(data)),
+      Missing_Percentage =
+        mean(is.na(data)) * 100,
+      Complete_Rows =
+        sum(complete.cases(data)),
+      Exact_Duplicates =
+        sum(duplicated(data))
+    )
+  }
+)
+
+knitr::kable(
+  quality_comparison,
+  digits = 2,
+  caption = "Data quality before and after preprocessing"
+)
+```
+
+The list() function stores the different dataset versions.
+
+The imap_dfr() function applies the same quality assessment procedure to each dataset while preserving its stage name.
+
+The nrow() and ncol() functions calculate the number of observations and variables.
+
+The is.na() function identifies missing values, while sum() calculates their total number.
+
+The mean(is.na(data)) expression calculates the proportion of missing values across all dataset cells.
+
+The complete.cases() function identifies observations without missing values.
+
+The duplicated() function identifies repeated records.
+
+These three datasets were selected because they contain the same original 21 variables. Therefore, the comparison is not affected by newly engineered or encoded variables.
+
+## Visual Evaluation of Data Quality
+
+A graphical comparison is used to illustrate changes in missing-value percentages across the preprocessing stages.
+
+```{r preprocessing-quality-chart}
+quality_comparison %>%
+  mutate(
+    Stage = factor(
+      Stage,
+      levels = c(
+        "Raw",
+        "Imputed",
+        "Cleaned"
+      )
+    )
+  ) %>%
+  ggplot(
+    aes(
+      x = Stage,
+      y = Missing_Percentage,
+      fill = Stage
+    )
+  ) +
+  geom_col(width = 0.6) +
+  geom_text(
+    aes(
+      label = sprintf(
+        "%.2f%%",
+        Missing_Percentage
+      )
+    ),
+    vjust = -0.5
+  ) +
+  scale_y_continuous(
+    expand = expansion(
+      mult = c(0, 0.15)
+    )
+  ) +
+  labs(
+    title = "Missing Values Across Preprocessing Stages",
+    x = "Preprocessing Stage",
+    y = "Missing Values (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "none"
+  )
+```
+
+The factor() function preserves the logical order of preprocessing stages.
+
+The geom_col() function creates a bar chart using the previously calculated missing-value percentages.
+
+The geom_text() function displays the numerical percentage above each bar.
+
+The sprintf() function formats percentages using two decimal places.
+
+The scale_y_continuous() and expansion() functions provide additional space for the percentage labels.
+
+A bar chart was selected because preprocessing stages represent categorical groups, while missing-value percentages represent numerical measurements.
+
+Missing-value percentages are used instead of absolute counts because percentages account for differences in dataset size.
+
+## Quantitative Evaluation of Improvement
+
+The relative reduction in missing values is calculated to evaluate the effectiveness of the imputation procedure.
+
+The relative reduction percentage is defined as:
+
+$$
+Reduction(\%) =
+\frac{M_{before}-M_{after}}
+{M_{before}} \times 100
+$$
+
+Where:
+
+- $M_{before}$ represents the number of missing values before imputation.
+- $M_{after}$ represents the number of missing values after imputation.
+
+```{r preprocessing-improvement}
+missing_before <- sum(
+  is.na(housing_raw)
+)
+
+missing_after <- sum(
+  is.na(housing_imputed)
+)
+
+improvement_summary <- tibble(
+  Missing_Values_Before =
+    missing_before,
+    
+  Imputed_Values =
+    sum(imputation_flags),
+    
+  Missing_Values_After_Imputation =
+    missing_after,
+    
+  Relative_Reduction_Percentage =
+    (missing_before - missing_after) /
+    missing_before * 100,
+    
+  Removed_Duplicates =
+    sum(duplicate_mask)
+)
+
+knitr::kable(
+  improvement_summary,
+  digits = 2,
+  caption = "Quantitative evaluation of preprocessing"
+)
+```
+
+The relative reduction percentage measures the proportion of originally missing values addressed through imputation.
+
+The imputation_flags matrix identifies cells that were originally missing and subsequently replaced.
+
+The duplicate_mask vector identifies confirmed duplicate observations.
+
+The effects of imputation and duplicate removal are evaluated separately to distinguish between missing-value treatment and observation removal.
+
+## Final Dataset Versions
+
+Multiple dataset versions were maintained throughout the preprocessing procedure.
+
+Each version supports a particular analytical purpose without unnecessarily modifying or overwriting the original information.
+
+```{r preprocessing-final-versions}
+final_versions <- list(
+  Original = housing_raw,
+  Cleaned = housing_treated,
+  Capped = housing_capped,
+  Normalized = housing_normalized,
+  Standardized = housing_standardized,
+  Encoded = housing_encoded,
+  Transformed = housing_transformed
+)
+
+dataset_summary <- imap_dfr(
+  final_versions,
+  function(data, version) {
+    
+    tibble(
+      Dataset = version,
+      Observations = nrow(data),
+      Variables = ncol(data)
+    )
+  }
+)
+
+knitr::kable(
+  dataset_summary,
+  caption = "Summary of available dataset versions"
+)
+```
+
+The list() function combines the available dataset versions.
+
+The imap_dfr() function calculates and summarizes the dimensions of each dataset.
+
+The dataset versions serve different analytical purposes:
+
+- **Original Dataset:** preserves the original collected information.
+
+- **Cleaned Dataset:** contains the selectively imputed data after confirmed duplicate removal.
+
+- **Capped Dataset:** supports sensitivity analysis by reducing the influence of extreme observations.
+
+- **Normalized Dataset:** provides numerical variables transformed into a common range.
+
+- **Standardized Dataset:** represents numerical variables relative to their means and standard deviations.
+
+- **Encoded Dataset:** represents selected categorical variables using binary indicators.
+
+- **Transformed Dataset:** includes derived features and preserves interpretable original variables for exploratory data analysis.
+
+These datasets represent alternative analytical versions rather than consecutive transformations applied to a single dataset.
+
+## Final Validation
+
+Validation checks are conducted to ensure that the preprocessing results are consistent with the intended cleaning and transformation procedures.
+
+```{r preprocessing-final-validation}
+stopifnot(
+  
+  nrow(housing_treated) ==
+    nrow(housing_raw) -
+    sum(duplicate_mask),
+    
+  sum(duplicated(housing_treated)) == 0,
+  
+  nrow(housing_transformed) ==
+    nrow(housing_treated),
+    
+  identical(
+    housing_transformed[
+      names(housing_treated)
+    ],
+    housing_treated
+  ),
+  
+  identical(
+    housing_treated$Price,
+    housing_observed$Price
+  )
+)
+
+cat("All final preprocessing validation checks passed.")
+```
+
+The stopifnot() function verifies that all specified conditions are satisfied.
+
+These checks confirm that:
+
+- Only confirmed duplicate observations were removed.
+- No exact duplicate records remain in the cleaned dataset.
+- Feature engineering did not remove observations.
+- Original cleaned variables were preserved during feature engineering.
+- Recorded property prices were not modified through imputation or capping in the main dataset.
+
+## Interpretation of Preprocessing Results
+
+The original Melbourne Housing Market dataset contained 34,857 observations and 21 variables.
+
+The initial data quality assessment identified 100,975 missing values and one exact duplicate record.
+
+After applying selective imputation, 31,375 missing values were replaced, reducing the total number of missing values to 69,600.
+
+This represents a relative reduction of approximately 31.07% in the number of missing values through imputation.
+
+Following duplicate removal, the cleaned dataset contained 34,856 observations and 69,599 missing values.
+
+The overall missing-value percentage decreased from approximately 13.79% to 9.51%.
+
+However, missing values were intentionally retained when reliable replacements could not be established.
+
+Extreme observations were preserved in the main dataset because statistically unusual values may represent genuine property characteristics. A separate capped dataset was maintained to evaluate their influence on descriptive statistics.
+
+Normalization and standardization provided alternative numerical representations, while one-hot encoding converted selected categorical variables into binary indicators.
+
+Feature engineering increased the number of variables from 21 to 29 without removing observations. These additional variables supported geographical, temporal, and property-related analysis.
+
+Overall, the preprocessing procedure improved data completeness and analytical suitability while minimizing unnecessary information loss.
+
+Nevertheless, improved data completeness does not necessarily guarantee improved data accuracy. The remaining missing values, potential measurement errors, and limitations of the original dataset should be considered when interpreting the analytical results.
+
+
+# Conclusion, Limitations and References
+
+## Conclusion
+
+This study applied data preprocessing, data cleaning, data transformation, and exploratory data analysis techniques to the Melbourne Housing Market dataset using the R programming language.
+
+The analytical approach was guided by the data science concepts presented by Shah (2020), with particular emphasis on descriptive statistics, data quality assessment, correlation analysis, and exploratory data analysis.
+
+The original dataset contained 34,857 observations and 21 variables. Several data quality challenges were identified, including missing values, duplicate records, potential outliers, and inconsistent property characteristics.
+
+Missing values were assessed and selectively treated using mean, median, and mode imputation techniques. A total of 31,375 missing values were replaced, resulting in a relative reduction of 31.07% in the number of missing values.
+
+One confirmed exact duplicate was removed, leaving 34,856 observations.
+
+Potential outliers were identified using the Interquartile Range (IQR) and Z-score methods. Extreme observations were preserved in the main dataset, while a separate capped dataset was created to investigate their influence on descriptive statistics.
+
+Min-max normalization and Z-score standardization were applied to selected numerical variables. One-hot encoding was used to represent selected categorical variables without introducing artificial numerical ordering.
+
+Data transformation and feature engineering introduced eight additional variables, increasing the number of variables in the transformed dataset from 21 to 29.
+
+The exploratory data analysis revealed several important findings:
+
+- Houses recorded the highest median property price of AUD 1,015,000.
+
+- Units recorded the lowest median property price of AUD 580,000.
+
+- Median property prices generally decreased as the distance from the city center increased across the defined distance groups.
+
+- The number of rooms showed a moderate positive correlation with property price.
+
+- Building area demonstrated a substantial difference between Pearson and Spearman correlation coefficients, highlighting the limitations of relying exclusively on linear correlation.
+
+- Monthly median property prices fluctuated throughout the observation period.
+
+Overall, the preprocessing procedure improved data completeness and analytical suitability while minimizing unnecessary information loss.
+
+The study demonstrates that effective data preprocessing requires not only statistical techniques but also careful consideration of the meaning, reliability, and context of the data.
+
+## Study Limitations
+
+Despite the improvements achieved throughout the preprocessing procedure, several limitations should be considered.
+
+### Missing Values
+
+Some variables, particularly Price, BuildingArea, and YearBuilt, contained substantial amounts of missing information.
+
+A total of 69,599 missing values remained in the cleaned dataset because reliable replacements could not be established for all observations.
+
+Property prices were not imputed to avoid introducing artificial price information into the exploratory analysis.
+
+Consequently, price-related findings describe observations with available prices rather than the entire dataset.
+
+### Imputation Limitations
+
+Mean, median, and mode imputation provide practical methods for addressing missing values.
+
+However, these techniques may reduce natural variability, alter statistical distributions, and affect relationships between variables.
+
+An imputed value represents an estimate rather than a verified original measurement.
+
+### Outlier Limitations
+
+The IQR and Z-score methods identify statistically unusual observations but cannot independently determine whether an observation represents a genuine extreme measurement or a data recording error.
+
+Additional domain knowledge and external validation would be required to confirm the accuracy of unusual property characteristics.
+
+### Temporal and Geographical Limitations
+
+The dataset contains property records collected in Melbourne between January 2016 and March 2018.
+
+Some months contain limited or unavailable observations.
+
+Therefore, the temporal analysis does not necessarily represent overall historical market trends.
+
+Furthermore, the findings may not be generalizable to other cities, geographical regions, or time periods.
+
+### Correlation and Causation
+
+The relationships identified during exploratory data analysis represent statistical associations rather than causal effects.
+
+Property prices may be influenced by multiple interacting factors, including location, property type, building area, land size, and economic conditions.
+
+Further statistical investigation would be required to evaluate these relationships while controlling for potential confounding variables.
+
+## Recommendations for Future Work
+
+Several improvements could be considered in future studies:
+
+- Investigate the mechanisms responsible for missing values, including MCAR, MAR, and MNAR.
+
+- Compare conventional imputation techniques with advanced methods such as K-Nearest Neighbors (KNN) and Multiple Imputation.
+
+- Validate unusual property measurements using reliable external information.
+
+- Investigate geographical differences in property prices using spatial analysis.
+
+- Examine the relationships between property age, building area, location, and property price.
+
+- Develop regression or machine learning models to predict property prices.
+
+- Evaluate predictive models using appropriate training and testing procedures.
+
+- Compare analytical results obtained from the original, imputed, and capped datasets to assess their sensitivity to preprocessing decisions.
+
+These recommendations may support more advanced investigations into the factors associated with property prices and improve the reliability of future analytical models.
+
+
